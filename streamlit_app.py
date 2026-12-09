@@ -4,17 +4,16 @@ Model: MobileNetV2 + SE attention + GAP/GMP, 7 classes, v3 fine-tuned
   Test accuracy 82.47%, Macro F1 82.22%, disease sensitivity 98.15%
 Deploy: Streamlit Community Cloud (free, no card needed) from GitHub.
 
-
 Repo layout (root of the new GitHub repo):
   streamlit_app.py
   requirements.txt
-  models/mobilenetv2_phase2_finetuned.keras   <- download from Drive:
-     MyDrive/Plant_Disease_Research/mobilenetv2_phase2_finetuned.keras
+  models/  (created automatically at startup if missing)
 
-The model file is too large for GitHub's web upload (25 MB limit), so
-it is NOT committed to the repo. If it is missing at startup, the app
-downloads it from Google Drive (link-shared file, see DRIVE_FILE_ID).
-
+Model download (Option B, 2026-12-09): the 31.8 MB .keras file is too big
+for GitHub web upload (25 MB limit), so it is NOT stored in the repo.
+Instead the app downloads it at startup from Google Drive
+(file ID 1wvmAt7YUBkkvjms0mBkZRXsOpM7Tn173, sharing "Anyone with
+the link") using gdown, and caches it in models/ on the Streamlit server.
 
 IMPORTANT — preprocessing: the saved .keras model already contains
 MobileNetV2 preprocess_input inside it (see notebook Cell 8), so this
@@ -24,11 +23,18 @@ Augmentation layers inside the model are inactive at inference time.
 import os
 import time
 
-
 import numpy as np
 from PIL import Image
 import streamlit as st
 
+# HEIC support (iPhone photos): pillow-heif registers a HEIF opener so
+# Image.open() can read .heic / .heif files just like JPEG/PNG.
+try:
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+except Exception:
+    pass
 
 CLASS_NAMES = [
     "Bacteria",
@@ -39,7 +45,6 @@ CLASS_NAMES = [
     "Phytopthora",  # folder spelling; the paper writes "Phytophthora"
     "Virus",
 ]
-
 
 # Friendly display names + what each class means (paper wording)
 CLASS_INFO = {
@@ -52,17 +57,29 @@ CLASS_INFO = {
     "Virus": "Viral leaf disease",
 }
 
-
 MODEL_CANDIDATES = [
     "models/mobilenetv2_phase2_finetuned.keras",
     "mobilenetv2_phase2_finetuned.keras",
     "models/mobilenetv2_finetuned.keras",
 ]
 
-
-# Google Drive file ID of mobilenetv2_phase2_finetuned.keras
-# (link-shared: Anyone with the link can view).
+# Google Drive file ID for mobilenetv2_phase2_finetuned.keras
+# (MyDrive/Plant_Disease_Research, sharing "Anyone with the link").
 DRIVE_FILE_ID = "1wvmAt7YUBkkvjms0mBkZRXsOpM7Tn173"
+DRIVE_MODEL_PATH = "models/mobilenetv2_phase2_finetuned.keras"
+
+
+def ensure_model():
+    """Download the model from Google Drive on first startup if needed."""
+    path = find_model()
+    if path:
+        return path
+    os.makedirs("models", exist_ok=True)
+    import gdown
+
+    url = f"https://drive.google.com/uc?id={DRIVE_FILE_ID}"
+    gdown.download(url, DRIVE_MODEL_PATH, quiet=False)
+    return DRIVE_MODEL_PATH if os.path.exists(DRIVE_MODEL_PATH) else None
 
 
 def find_model():
@@ -70,19 +87,6 @@ def find_model():
         if os.path.exists(p):
             return p
     return None
-
-
-def ensure_model():
-    """Return a local model path, downloading it from Drive if needed."""
-    path = find_model()
-    if path:
-        return path
-    target = "models/mobilenetv2_phase2_finetuned.keras"
-    os.makedirs("models", exist_ok=True)
-    import gdown
-
-    gdown.download(id=DRIVE_FILE_ID, output=target, quiet=False)
-    return target if os.path.exists(target) else None
 
 
 @st.cache_resource
@@ -114,30 +118,52 @@ st.set_page_config(
     layout="centered",
 )
 
-
 st.title("🌿 Plant Leaf Disease Classification")
 st.write(
-    "Upload a photo of a plant leaf. The trained MobileNetV2 model "
-    "will identify the disease — or tell you the leaf is **Healthy**."
+    "Upload a photo of a plant leaf, or take one with your camera. "
+    "The trained MobileNetV2 model will identify the disease — or tell "
+    "you the leaf is **Healthy**. JPG, PNG and iPhone HEIC photos work."
 )
-
 
 model, model_path = load_model()
 if model is None:
     st.error(
-        "Model file not found. Please add "
-        "`models/mobilenetv2_phase2_finetuned.keras` to the repo."
+        "Model file not found and could not be downloaded from Google Drive. "
+        "Please check the Drive link sharing is 'Anyone with the link'."
     )
     st.stop()
 
+uploaded = None
+image = None
 
-uploaded = st.file_uploader(
-    "Choose a leaf image", type=["jpg", "jpeg", "png"]
+input_method = st.radio(
+    "How do you want to provide the leaf photo?",
+    ["Upload Image", "Take Photo (Camera)"],
+    horizontal=True,
 )
 
+if input_method == "Upload Image":
+    uploaded = st.file_uploader(
+        "Choose a leaf image",
+        type=["jpg", "jpeg", "png", "heic", "heif"],
+        help="JPG, JPEG, PNG and iPhone HEIC photos are supported.",
+    )
+else:
+    uploaded = st.camera_input(
+        "Take a photo of the leaf",
+        help="Allow camera access, then take a photo of the leaf.",
+    )
 
 if uploaded is not None:
-    image = Image.open(uploaded)
+    try:
+        image = Image.open(uploaded)
+    except Exception:
+        st.error(
+            "This image could not be read. Please try a JPG, PNG or "
+            "HEIC photo of a leaf."
+        )
+        image = None
+if image is not None:
     st.image(image, caption="Uploaded leaf", use_container_width=True)
     if st.button("Check Disease", type="primary", use_container_width=True):
         with st.spinner("Checking..."):
@@ -156,12 +182,10 @@ if uploaded is not None:
             st.write(f"{name}: {conf * 100:.1f}%")
             st.progress(min(max(conf, 0.0), 1.0))
 
-
 st.caption(
     "Daniyal Saeed, Tajamul Shahzad, Abdul Manan Kaleem · "
     "Faculty of Computing, Riphah International University, Islamabad"
 )
-
 
 with st.expander("About the model — from the research paper"):
     st.write(
