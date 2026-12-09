@@ -4,11 +4,17 @@ Model: MobileNetV2 + SE attention + GAP/GMP, 7 classes, v3 fine-tuned
   Test accuracy 82.47%, Macro F1 82.22%, disease sensitivity 98.15%
 Deploy: Streamlit Community Cloud (free, no card needed) from GitHub.
 
+
 Repo layout (root of the new GitHub repo):
   streamlit_app.py
   requirements.txt
   models/mobilenetv2_phase2_finetuned.keras   <- download from Drive:
      MyDrive/Plant_Disease_Research/mobilenetv2_phase2_finetuned.keras
+
+The model file is too large for GitHub's web upload (25 MB limit), so
+it is NOT committed to the repo. If it is missing at startup, the app
+downloads it from Google Drive (link-shared file, see DRIVE_FILE_ID).
+
 
 IMPORTANT — preprocessing: the saved .keras model already contains
 MobileNetV2 preprocess_input inside it (see notebook Cell 8), so this
@@ -18,9 +24,11 @@ Augmentation layers inside the model are inactive at inference time.
 import os
 import time
 
+
 import numpy as np
 from PIL import Image
 import streamlit as st
+
 
 CLASS_NAMES = [
     "Bacteria",
@@ -31,6 +39,7 @@ CLASS_NAMES = [
     "Phytopthora",  # folder spelling; the paper writes "Phytophthora"
     "Virus",
 ]
+
 
 # Friendly display names + what each class means (paper wording)
 CLASS_INFO = {
@@ -43,11 +52,17 @@ CLASS_INFO = {
     "Virus": "Viral leaf disease",
 }
 
+
 MODEL_CANDIDATES = [
     "models/mobilenetv2_phase2_finetuned.keras",
     "mobilenetv2_phase2_finetuned.keras",
     "models/mobilenetv2_finetuned.keras",
 ]
+
+
+# Google Drive file ID of mobilenetv2_phase2_finetuned.keras
+# (link-shared: Anyone with the link can view).
+DRIVE_FILE_ID = "1wvmAt7YUBkkvjms0mBkZRXsOpM7Tn173"
 
 
 def find_model():
@@ -57,9 +72,22 @@ def find_model():
     return None
 
 
+def ensure_model():
+    """Return a local model path, downloading it from Drive if needed."""
+    path = find_model()
+    if path:
+        return path
+    target = "models/mobilenetv2_phase2_finetuned.keras"
+    os.makedirs("models", exist_ok=True)
+    import gdown
+
+    gdown.download(id=DRIVE_FILE_ID, output=target, quiet=False)
+    return target if os.path.exists(target) else None
+
+
 @st.cache_resource
 def load_model():
-    path = find_model()
+    path = ensure_model()
     if not path:
         return None, None
     import tensorflow as tf
@@ -86,11 +114,13 @@ st.set_page_config(
     layout="centered",
 )
 
+
 st.title("🌿 Plant Leaf Disease Classification")
 st.write(
     "Upload a photo of a plant leaf. The trained MobileNetV2 model "
     "will identify the disease — or tell you the leaf is **Healthy**."
 )
+
 
 model, model_path = load_model()
 if model is None:
@@ -100,9 +130,11 @@ if model is None:
     )
     st.stop()
 
+
 uploaded = st.file_uploader(
     "Choose a leaf image", type=["jpg", "jpeg", "png"]
 )
+
 
 if uploaded is not None:
     image = Image.open(uploaded)
@@ -124,10 +156,12 @@ if uploaded is not None:
             st.write(f"{name}: {conf * 100:.1f}%")
             st.progress(min(max(conf, 0.0), 1.0))
 
+
 st.caption(
     "Daniyal Saeed, Tajamul Shahzad, Abdul Manan Kaleem · "
     "Faculty of Computing, Riphah International University, Islamabad"
 )
+
 
 with st.expander("About the model — from the research paper"):
     st.write(
