@@ -171,7 +171,7 @@ if image is not None:
             st.progress(min(max(conf, 0.0), 1.0))
 
 st.caption(
-    "Daniyal Saeed, Tajamul Shahzad, Abdul Manan Kaleem · "
+    "Daniyal Saeed · "
     "Faculty of Computing, Riphah International University, Islamabad"
 )
 
