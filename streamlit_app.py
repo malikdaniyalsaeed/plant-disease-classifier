@@ -57,6 +57,12 @@ CLASS_INFO = {
     "Virus": "Viral leaf disease",
 }
 
+# If the model's best confidence is below this, the photo probably
+# does not show a leaf at all (e.g. a chair, a wall, a hand). The model
+# only knows 7 leaf classes, so without this check it would happily
+# label any photo as one of them.
+CONFIDENCE_THRESHOLD = 0.70
+
 MODEL_CANDIDATES = [
     "models/mobilenetv2_phase2_finetuned.keras",
     "mobilenetv2_phase2_finetuned.keras",
@@ -124,6 +130,11 @@ st.write(
     "The trained MobileNetV2 model will identify the disease — or tell "
     "you the leaf is **Healthy**. JPG, PNG and iPhone HEIC photos work."
 )
+st.info(
+    "Please upload a clear photo of a leaf only. The model knows just 7 "
+    "leaf classes, so a photo of anything else (a chair, a wall, a hand) "
+    "can still get a wrong label."
+)
 
 model, model_path = load_model()
 if model is None:
@@ -169,18 +180,28 @@ if image is not None:
         with st.spinner("Checking..."):
             top3, inference_ms = predict(model, image)
         best_name, best_conf = top3[0]
-        if best_name == "Healthy":
+        if best_conf < CONFIDENCE_THRESHOLD:
+            st.warning(
+                f"## Not sure this is a leaf ({best_conf * 100:.1f}%)"
+            )
+            st.write(
+                "The model's confidence is low, so this photo probably "
+                "does not show a leaf clearly. Please upload a clear, "
+                "close-up photo of a single leaf and try again."
+            )
+        elif best_name == "Healthy":
             st.success(f"## Healthy ✓ — {best_conf * 100:.1f}%")
         else:
             st.error(f"## {best_name} — {best_conf * 100:.1f}%")
-        st.write(
-            f"**What it means:** {CLASS_INFO[best_name]} &nbsp;|&nbsp; "
-            f"**Inference:** {inference_ms:.0f} ms"
-        )
-        st.subheader("Top 3 predictions")
-        for name, conf in top3:
-            st.write(f"{name}: {conf * 100:.1f}%")
-            st.progress(min(max(conf, 0.0), 1.0))
+        if best_conf >= CONFIDENCE_THRESHOLD:
+            st.write(
+                f"**What it means:** {CLASS_INFO[best_name]} &nbsp;|&nbsp; "
+                f"**Inference:** {inference_ms:.0f} ms"
+            )
+            st.subheader("Top 3 predictions")
+            for name, conf in top3:
+                st.write(f"{name}: {conf * 100:.1f}%")
+                st.progress(min(max(conf, 0.0), 1.0))
 
 st.caption(
     "Daniyal Saeed, Tajamul Shahzad, Abdul Manan Kaleem · "
