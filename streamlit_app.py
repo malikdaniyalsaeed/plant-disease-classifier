@@ -57,11 +57,16 @@ CLASS_INFO = {
     "Virus": "Viral leaf disease",
 }
 
-# If the model's best confidence is below this, the photo probably
-# does not show a leaf at all (e.g. a chair, a wall, a hand). The model
-# only knows 7 leaf classes, so without this check it would happily
-# label any photo as one of them.
+# Confidence bands. The model only knows 7 leaf classes, so without
+# these checks it would happily label any photo (a chair, a wall, a
+# hand) as one of them. A real leaf that looks different from the
+# training photos can also score low, so low scores get a warning
+# instead of a confident label:
+#   below 0.50 -> probably not a leaf: no diagnosis, ask for a new photo
+#   0.50-0.70  -> show the best guess, but warn it may be wrong
+#   0.70+      -> normal confident diagnosis
 CONFIDENCE_THRESHOLD = 0.70
+LOW_CONFIDENCE = 0.50
 
 MODEL_CANDIDATES = [
     "models/mobilenetv2_phase2_finetuned.keras",
@@ -180,20 +185,26 @@ if image is not None:
         with st.spinner("Checking..."):
             top3, inference_ms = predict(model, image)
         best_name, best_conf = top3[0]
-        if best_conf < CONFIDENCE_THRESHOLD:
+        if best_conf < LOW_CONFIDENCE:
             st.warning(
                 f"## Not sure this is a leaf ({best_conf * 100:.1f}%)"
             )
             st.write(
-                "The model's confidence is low, so this photo probably "
+                "The model's confidence is very low, so this photo probably "
                 "does not show a leaf clearly. Please upload a clear, "
                 "close-up photo of a single leaf and try again."
             )
-        elif best_name == "Healthy":
-            st.success(f"## Healthy ✓ — {best_conf * 100:.1f}%")
         else:
-            st.error(f"## {best_name} — {best_conf * 100:.1f}%")
-        if best_conf >= CONFIDENCE_THRESHOLD:
+            if best_conf < CONFIDENCE_THRESHOLD:
+                st.warning(
+                    f"Low confidence ({best_conf * 100:.1f}%) — this "
+                    "prediction may be wrong. This leaf looks different "
+                    "from the photos the model was trained on."
+                )
+            if best_name == "Healthy":
+                st.success(f"## Healthy ✓ — {best_conf * 100:.1f}%")
+            else:
+                st.error(f"## {best_name} — {best_conf * 100:.1f}%")
             st.write(
                 f"**What it means:** {CLASS_INFO[best_name]} &nbsp;|&nbsp; "
                 f"**Inference:** {inference_ms:.0f} ms"
