@@ -57,17 +57,6 @@ CLASS_INFO = {
     "Virus": "Viral leaf disease",
 }
 
-# Confidence bands. The model only knows 7 leaf classes, so without
-# these checks it would happily label any photo (a chair, a wall, a
-# hand) as one of them. A real leaf that looks different from the
-# training photos can also score low, so low scores get a warning
-# instead of a confident label:
-#   below 0.50 -> probably not a leaf: no diagnosis, ask for a new photo
-#   0.50-0.70  -> show the best guess, but warn it may be wrong
-#   0.70+      -> normal confident diagnosis
-CONFIDENCE_THRESHOLD = 0.70
-LOW_CONFIDENCE = 0.50
-
 MODEL_CANDIDATES = [
     "models/mobilenetv2_phase2_finetuned.keras",
     "mobilenetv2_phase2_finetuned.keras",
@@ -131,14 +120,9 @@ st.set_page_config(
 
 st.title("🌿 Plant Leaf Disease Classification")
 st.write(
-    "Upload a photo of a plant leaf, or take one with your camera. "
+    "Upload a photo of a plant leaf. "
     "The trained MobileNetV2 model will identify the disease — or tell "
     "you the leaf is **Healthy**. JPG, PNG and iPhone HEIC photos work."
-)
-st.info(
-    "Please upload a clear photo of a leaf only. The model knows just 7 "
-    "leaf classes, so a photo of anything else (a chair, a wall, a hand) "
-    "can still get a wrong label."
 )
 
 model, model_path = load_model()
@@ -152,23 +136,11 @@ if model is None:
 uploaded = None
 image = None
 
-input_method = st.radio(
-    "How do you want to provide the leaf photo?",
-    ["Upload Image", "Take Photo (Camera)"],
-    horizontal=True,
+uploaded = st.file_uploader(
+    "Choose a leaf image",
+    type=["jpg", "jpeg", "png", "heic", "heif"],
+    help="JPG, JPEG, PNG and iPhone HEIC photos are supported.",
 )
-
-if input_method == "Upload Image":
-    uploaded = st.file_uploader(
-        "Choose a leaf image",
-        type=["jpg", "jpeg", "png", "heic", "heif"],
-        help="JPG, JPEG, PNG and iPhone HEIC photos are supported.",
-    )
-else:
-    uploaded = st.camera_input(
-        "Take a photo of the leaf",
-        help="Allow camera access, then take a photo of the leaf.",
-    )
 
 if uploaded is not None:
     try:
@@ -185,34 +157,18 @@ if image is not None:
         with st.spinner("Checking..."):
             top3, inference_ms = predict(model, image)
         best_name, best_conf = top3[0]
-        if best_conf < LOW_CONFIDENCE:
-            st.warning(
-                f"## Not sure this is a leaf ({best_conf * 100:.1f}%)"
-            )
-            st.write(
-                "The model's confidence is very low, so this photo probably "
-                "does not show a leaf clearly. Please upload a clear, "
-                "close-up photo of a single leaf and try again."
-            )
+        if best_name == "Healthy":
+            st.success(f"## Healthy ✓ — {best_conf * 100:.1f}%")
         else:
-            if best_conf < CONFIDENCE_THRESHOLD:
-                st.warning(
-                    f"Low confidence ({best_conf * 100:.1f}%) — this "
-                    "prediction may be wrong. This leaf looks different "
-                    "from the photos the model was trained on."
-                )
-            if best_name == "Healthy":
-                st.success(f"## Healthy ✓ — {best_conf * 100:.1f}%")
-            else:
-                st.error(f"## {best_name} — {best_conf * 100:.1f}%")
-            st.write(
-                f"**What it means:** {CLASS_INFO[best_name]} &nbsp;|&nbsp; "
-                f"**Inference:** {inference_ms:.0f} ms"
-            )
-            st.subheader("Top 3 predictions")
-            for name, conf in top3:
-                st.write(f"{name}: {conf * 100:.1f}%")
-                st.progress(min(max(conf, 0.0), 1.0))
+            st.error(f"## {best_name} — {best_conf * 100:.1f}%")
+        st.write(
+            f"**What it means:** {CLASS_INFO[best_name]} &nbsp;|&nbsp; "
+            f"**Inference:** {inference_ms:.0f} ms"
+        )
+        st.subheader("Top 3 predictions")
+        for name, conf in top3:
+            st.write(f"{name}: {conf * 100:.1f}%")
+            st.progress(min(max(conf, 0.0), 1.0))
 
 st.caption(
     "Daniyal Saeed, Tajamul Shahzad, Abdul Manan Kaleem · "
